@@ -97,9 +97,9 @@ def synthesize_response (userquery: str, restaurantCards: List[RestaurantCard]) 
     context_string = "\n\n".join([
         f"Restaurant: {card.restaurant_name}\n"
         f"Address: {card.full_address} (Zip: {card.postal_code})\n"
-        f"Rating: {card.review_stars} stars\n"
+        f"Overall Rating: {card.stars_business} stars\n"
         f"Categories: {', '.join(card.categories)}\n"
-        f"Sample Review: {card.review_text}"
+        + "".join(f"Review {i}: {review}\n" for i, review in enumerate(card.reviews, start=1))
         for card in restaurantCards
     ])
 

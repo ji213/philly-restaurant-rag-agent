@@ -124,18 +124,18 @@ export default function App() {
               <div>
                 <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-4">Matching Spots</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {result.restaurants.map((restaurant, index) => (
-                    <div 
-                      key={index}
+                  {result.restaurants.map((restaurant) => (
+                    <div
+                      key={restaurant.business_id}
                       className="bg-slate-900/50 border border-slate-800/80 hover:border-slate-700 rounded-2xl p-5 flex flex-col justify-between transition-all"
                     >
                       <div>
                         <div className="flex justify-between items-start mb-2">
                           <h4 className="font-bold text-base text-white">{restaurant.restaurant_name || 'Restaurant'}</h4>
-                          {restaurant.review_stars && (
+                          {restaurant.stars_business > 0 && (
                             <span className="flex items-center space-x-1 bg-amber-500/10 text-amber-400 text-xs px-2 py-1 rounded-lg border border-amber-500/20">
                               <Star className="w-3.5 h-3.5 fill-amber-400" />
-                              <span>{restaurant.review_stars}</span>
+                              <span>{restaurant.stars_business}</span>
                             </span>
                           )}
                         </div>
@@ -153,6 +153,11 @@ export default function App() {
                               </span>
                             ))}
                           </div>
+                        )}
+                        {restaurant.reviews?.length > 0 && (
+                          <p className="text-xs text-slate-400 italic line-clamp-3">
+                            “{restaurant.reviews[0]}”
+                          </p>
                         )}
                       </div>
                     </div>

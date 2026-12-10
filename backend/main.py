@@ -58,7 +58,7 @@ def recommend_restaurants(payload: RecommendationRequest) -> RecommendationRespo
         # Query Pinecone db using vector + optional zip
         restaurant_cards = query_vector_store(
             vector=vector,
-            top_k=5,
+            top_k=payload.top_k or 5,
             postal_code=payload.postal_code
         )
 

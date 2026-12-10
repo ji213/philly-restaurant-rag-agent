@@ -32,14 +32,19 @@ class RestaurantCard(BaseModel):
     Structured schema representing an individual restaurant retrieved from Pinecone.
     """
 
+    business_id: str
     restaurant_name: str
     full_address: str
     postal_code: str
-    review_stars: float
+    stars_business: float = Field(0.0, description="Overall Yelp rating of the restaurant")
     categories: List[str] = []
     features: List[str] = []
-    review_text: str
-    score: float = Field(..., description="Cosine similarity score from Pinecone (0.0 to 1.0)")
+    reviews: List[str] = Field(
+        default_factory=list,
+        description="Best-matching review snippets for this restaurant, most relevant first"
+    )
+    score: float = Field(..., description="Best cosine similarity score among this restaurant's matching reviews")
+    matched_review_count: int = Field(1, description="How many retrieved reviews belonged to this restaurant")
 
 class RecommendationResponse(BaseModel):
     """

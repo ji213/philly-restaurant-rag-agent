@@ -1,6 +1,7 @@
 from pinecone import Pinecone 
 from config import settings
 from models.schemas import RestaurantCard
+from services.aggregation import aggregate_matches_by_restaurant, fetch_size_for
 from typing import List, Optional
 import logging
 
@@ -52,7 +53,10 @@ SURROUNDING_ZIP_MAP = {
 def query_vector_store(vector: List[float], top_k: int = 5, postal_code: Optional[str] = None) -> List[RestaurantCard]:
     """
     Queries Pinecone vector store using query embedding vector and optional postal code filter.
-    Returns a list of formatted RestaurantCard objects.
+    Returns up to top_k RestaurantCard objects, one per restaurant.
+
+    The index holds one vector per review, so we over-fetch review matches and
+    group them by restaurant before returning.
     """
     ## validate input vector is supplied, if not log error and return
     if not vector:
@@ -66,13 +70,15 @@ def query_vector_store(vector: List[float], top_k: int = 5, postal_code: Optiona
         filter_dict = {"postal_code": {"$in": target_zips}}
         logger.info("Applying multi-zip filter for %s: %s", postal_code, target_zips)
 
+    fetch_k = fetch_size_for(top_k)
+
     # Query pinecone with exception handling 
     try:
-        logger.info("Executing Pinecone vector search (top_k = %d) ...", top_k)
+        logger.info("Executing Pinecone vector search (fetching %d reviews for top %d restaurants) ...", fetch_k, top_k)
         response = index.query(
             namespace=settings.PINECONE_NAMESPACE,
             vector=vector,
-            top_k=top_k,
+            top_k=fetch_k,
             include_metadata=True,
             filter=filter_dict
         )
@@ -86,32 +92,21 @@ def query_vector_store(vector: List[float], top_k: int = 5, postal_code: Optiona
             response = index.query(
                 namespace=settings.PINECONE_NAMESPACE,
                 vector=vector,
-                top_k=top_k,
+                top_k=fetch_k,
                 include_metadata=True,
                 filter=None
             )
 
             matches = response.get("matches", [])
 
-        logger.info("Retrieved %d matching records from Pinecone", len(matches))
+        # collapse review-level matches into one card per restaurant
+        restaurant_cards = aggregate_matches_by_restaurant(matches, top_k=top_k)
 
-        # format matches into RestaurantCard PyDantic models
-        restaurant_cards = []
-        for match in matches:
-            meta = match.get("metadata", {})
-            restaurant_cards.append(
-                RestaurantCard(
-                    restaurant_name=meta.get("restaurant_name", "Unknown"),
-                    full_address=meta.get("full_address", ""),
-                    postal_code=meta.get("postal_code", ""),
-                    review_stars=float(meta.get("review_stars", 0.0)),
-                    categories=meta.get("categories", []),
-                    features=meta.get("features", []),
-                    review_text=meta.get("review_text", ""),
-                    score=float(match.get("score", 0.0))
-                )
-            )
-        
+        logger.info(
+            "Retrieved %d review matches from Pinecone, grouped into %d restaurants",
+            len(matches), len(restaurant_cards)
+        )
+
         return restaurant_cards
 
     except Exception:
