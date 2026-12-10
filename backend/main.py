@@ -1,4 +1,5 @@
 import logging
+import time
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -46,12 +47,23 @@ def recommend_restaurants(payload: RecommendationRequest) -> RecommendationRespo
 
     logger.info("Received recommendation request for query: '%s' (Zip: %s)", payload.query, payload.postal_code)
 
+    # Milliseconds spent in each step, logged as one line when the request ends (success or failure)
+    timings = {}
+    request_start = time.perf_counter()
+
+    def timed(step, func, **kwargs):
+        step_start = time.perf_counter()
+        try:
+            return func(**kwargs)
+        finally:
+            timings[step] = (time.perf_counter() - step_start) * 1000
+
     try:
         # Convert user text to vector (raises UpstreamServiceError on failure)
-        vector = inputquery_to_vector(payload.query)
+        vector = timed("embed", inputquery_to_vector, userquery=payload.query)
 
         # Query Pinecone db using vector + optional zip
-        restaurant_cards = query_vector_store(
+        restaurant_cards = timed("pinecone", query_vector_store,
             vector=vector,
             top_k=payload.top_k or 5,
             postal_code=payload.postal_code
@@ -66,7 +78,8 @@ def recommend_restaurants(payload: RecommendationRequest) -> RecommendationRespo
             )
         
         #Synthesize recommendation
-        synthesized_text = synthesize_response(
+        synthesized_text = timed(
+            "llm", synthesize_response,
             userquery=payload.query,
             restaurantCards=restaurant_cards
         )
@@ -94,4 +107,8 @@ def recommend_restaurants(payload: RecommendationRequest) -> RecommendationRespo
             status_code=500,
             detail="An internal server error occurred while generating recommendations..."
         )
+    finally:
+        total_s = time.perf_counter() - request_start
+        steps = " ".join(f"{step}={ms:.0f}ms" for step, ms in timings.items())
+        logger.info("Request timing: %s total=%.1fs", steps, total_s)
 

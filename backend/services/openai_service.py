@@ -1,7 +1,6 @@
 ## service to control connections to open AI
 import logging 
-import time
-import random
+import httpx
 from openai import OpenAI
 from models.schemas import RestaurantCard
 from typing import List, Optional
@@ -17,40 +16,29 @@ logging.basicConfig(
 # Instantiate module-level logger
 logger = logging.getLogger(__name__)
 
-# initialize connection client at module level
+# Connecting should be quick everywhere; a slow connect means OpenAI is unreachable
+CONNECT_TIMEOUT_S = 3.0
+
+# initialize connection client at module level.
+# The SDK is the only retry layer: it retries connection errors, timeouts and
+# 408/409/429/5xx with exponential backoff (honouring Retry-After), and fails
+# immediately on 400/401/403/404/422, so bad requests are never retried.
+# These client defaults fit the embedding call; the chat call overrides them below.
 try:
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    client = OpenAI(
+        api_key=settings.OPENAI_API_KEY,
+        timeout=httpx.Timeout(settings.OPENAI_EMBED_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
+        max_retries=settings.OPENAI_EMBED_MAX_RETRIES,
+    )
 except Exception:
     logger.exception("Exception when trying to establish connection to Open AI client")
     raise
 
-
-def retry_operation(operation, max_retries=3, initial_delay=2):
-    ## helper function to retry failures
-
-    if initial_delay <= 0:
-        initial_delay = 1
-
-    max_retries = int(max_retries)
-
-    delay = initial_delay
-    for attempt in range(max_retries):
-        try:
-            return operation()
-        except Exception as e:
-            if attempt == max_retries - 1:
-                logger.error(f"❌ Operation permanently failed after {max_retries} attempts. Error details: {str(e)}")
-                raise e
-
-            # what if initial delay is passed in as 0? default to 1
-            sleep_time = delay + random.uniform(0.1, 1.0)
-
-            logger.warning(f"⚠️ Operation failed on attempt {attempt + 1}. Retrying in {sleep_time:.2f} seconds...")
-
-            time.sleep(sleep_time)
-            delay *= 2
-
-
+# Same connection pool, longer timeout and fewer retries for gpt-4o answers
+chat_client = client.with_options(
+    timeout=httpx.Timeout(settings.OPENAI_CHAT_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
+    max_retries=settings.OPENAI_CHAT_MAX_RETRIES,
+)
 
 
 def inputquery_to_vector(userquery: str) -> List[float]:
@@ -64,13 +52,12 @@ def inputquery_to_vector(userquery: str) -> List[float]:
 
     # data tranformation on the input user query?
 
-    # need to utilize retry logic on this
+    # retries and timeout come from the client settings above
     try:
-        response = retry_operation(
-            lambda: client.embeddings.create(
+        response = client.embeddings.create(
             model="text-embedding-3-small",
             input=userquery
-        ))
+        )
     except Exception as e:
         logger.exception("Exception occurred when attempting to embed the user query...")
         raise UpstreamServiceError("OpenAI", "Embedding request failed") from e
@@ -107,10 +94,9 @@ def synthesize_response (userquery: str, restaurantCards: List[RestaurantCard]) 
         for card in restaurantCards
     ])
 
-    # send request to gpt-4o with retry logic
+    # send request to gpt-4o (chat_client carries the longer timeout and its retry count)
     try:
-        response = retry_operation(
-            lambda: client.chat.completions.create(
+        response = chat_client.chat.completions.create(
                 model="gpt-4o",
                 messages= [
                     {
@@ -128,7 +114,7 @@ def synthesize_response (userquery: str, restaurantCards: List[RestaurantCard]) 
                 ],
                 temperature=0.7
                 #, max_tokens = 1000
-        ))
+        )
     except Exception as e:
         logger.exception("An exception occurred when attempting to synthesize the user response")
         raise UpstreamServiceError("OpenAI", "Chat completion request failed") from e

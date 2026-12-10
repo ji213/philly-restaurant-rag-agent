@@ -17,8 +17,11 @@ logger = logging.getLogger(__name__)
 
 
 # at Module level so this is initialized only Once when the module is loaded / server boots
+# timeout applies to each attempt. The data-plane index uses the SDK's default retries:
+# 3 attempts on connection errors and 408/429/500/502/503/504, backing off 1 s then 2 s.
+# (A custom RetryConfig passed to Pinecone() is not forwarded to pc.Index(), so we rely on the default.)
 try:
-    pc = Pinecone(api_key=settings.PINECONE_API_KEY)
+    pc = Pinecone(api_key=settings.PINECONE_API_KEY, timeout=settings.PINECONE_TIMEOUT_S)
     index = pc.Index(settings.PINECONE_INDEX_NAME)
     logger.info("Successfully connected to Pinecone index")
 except Exception:
