@@ -6,6 +6,7 @@ from config import settings
 from models.schemas import RecommendationRequest, RecommendationResponse
 from services.openai_service import inputquery_to_vector, synthesize_response
 from services.pinecone_service import query_vector_store
+from services.errors import UpstreamServiceError
 
 
 # Configure logger to output to stdout/stderr
@@ -46,15 +47,9 @@ def recommend_restaurants(payload: RecommendationRequest) -> RecommendationRespo
     logger.info("Received recommendation request for query: '%s' (Zip: %s)", payload.query, payload.postal_code)
 
     try:
-        # Convert user text to vector
+        # Convert user text to vector (raises UpstreamServiceError on failure)
         vector = inputquery_to_vector(payload.query)
-        if not vector:
-            logger.error("Failed to generate embedding vector for query")
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to process search query embedding"
-            )
-        
+
         # Query Pinecone db using vector + optional zip
         restaurant_cards = query_vector_store(
             vector=vector,
@@ -82,9 +77,17 @@ def recommend_restaurants(payload: RecommendationRequest) -> RecommendationRespo
             recommendation=synthesized_text,
             restaurants=restaurant_cards
         )
-    except HTTPException as http_ex:
-        #Re-reaise explicit HTTP exceptions so FastAPI handles status codes correctly
-        raise http_ex
+    except UpstreamServiceError as upstream_err:
+        # An external dependency failed: 502 Bad Gateway tells the client the problem is upstream,
+        # not in their request. Details stay in the server log; the client gets a safe message.
+        logger.error("Upstream failure from %s: %s", upstream_err.service, upstream_err)
+        raise HTTPException(
+            status_code=502,
+            detail=f"The {upstream_err.service} service is unavailable right now. Please try again in a moment."
+        )
+    except HTTPException:
+        # Re-raise explicit HTTP exceptions so FastAPI handles status codes correctly
+        raise
     except Exception:
         logger.exception("Unexpected error occurred during recommendation orchestration.")
         raise HTTPException(

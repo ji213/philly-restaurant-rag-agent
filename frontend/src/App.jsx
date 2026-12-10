@@ -2,6 +2,24 @@ import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Search, Loader2, MapPin, Utensils, Star, ExternalLink } from 'lucide-react';
 
+// Error for a response the server sent back (as opposed to the request never reaching it)
+class ApiError extends Error {}
+
+// Pull a readable message out of a FastAPI error response.
+// HTTPException sends {"detail": "text"}; validation errors (422) send {"detail": [{"msg": ...}, ...]}.
+async function readErrorMessage(response) {
+  try {
+    const body = await response.json();
+    if (typeof body.detail === 'string') return body.detail;
+    if (Array.isArray(body.detail) && body.detail.length > 0) {
+      return body.detail.map((item) => String(item.msg).replace(/^Value error, /, '')).join(' ');
+    }
+  } catch {
+    // body wasn't JSON: fall through to the generic message
+  }
+  return `The server returned an error (${response.status}). Please try again.`;
+}
+
 export default function App() {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,9 +45,9 @@ export default function App() {
           postal_code: null, // Optional postal code input.... we will use this later
         }),
       });
-      // Throw error 
+      // The server answered but with an error status: show its reason
       if (!response.ok) {
-        throw new Error(`Server error: ${response.statusText}`);
+        throw new ApiError(await readErrorMessage(response));
       }
 
       // Parse the json response
@@ -37,7 +55,12 @@ export default function App() {
       setResult(data); //Save the data into state, which triggers a UI re-render to display the results
     } catch (err) {
       console.error('Failed to fetch recommendations:', err);
-      setError('Could not connect to the recommendation backend. Make sure your FastAPI server is running!');
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        // fetch itself failed (server down, wrong port, CORS): the request never got an answer
+        setError('Could not connect to the recommendation backend. Make sure your FastAPI server is running!');
+      }
     } finally {
       //Always runs last (whether successful or failed): turns off the loading spinner
       setLoading(false);

@@ -1,7 +1,7 @@
 # Pydantic models for request/response schemas
 
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RecommendationRequest(BaseModel):
@@ -26,6 +26,15 @@ class RecommendationRequest(BaseModel):
         default=None,
         description="Optional 5-digit zip code filter"
     )
+
+    @field_validator("query")
+    @classmethod
+    def query_must_not_be_blank(cls, value: str) -> str:
+        """Trim whitespace and reject blank queries with a 422 instead of failing later."""
+        value = value.strip()
+        if not value:
+            raise ValueError("Please enter what you're looking for.")
+        return value
 
 class RestaurantCard(BaseModel):
     """

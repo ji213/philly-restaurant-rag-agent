@@ -6,6 +6,7 @@ from openai import OpenAI
 from models.schemas import RestaurantCard
 from typing import List, Optional
 from config import settings
+from services.errors import UpstreamServiceError
 
 # Configure logger to output to stdout/stderr
 logging.basicConfig(
@@ -55,10 +56,11 @@ def retry_operation(operation, max_retries=3, initial_delay=2):
 def inputquery_to_vector(userquery: str) -> List[float]:
     # function to convert users query into a vector
     # connection established at module level
+    # Raises UpstreamServiceError if OpenAI fails, so callers never get a silent []
 
-    if not client or not userquery:
-        logger.error("Error! Required input variables are missing")
-        return []
+    if not userquery:
+        # the request schema rejects empty queries, so reaching this is a programming error
+        raise ValueError("inputquery_to_vector called with an empty query")
 
     # data tranformation on the input user query?
 
@@ -69,14 +71,15 @@ def inputquery_to_vector(userquery: str) -> List[float]:
             model="text-embedding-3-small",
             input=userquery
         ))
-    except Exception:
-        logger.exception("Exception occurred when attempting to enbed the user query...")
-        return []
+    except Exception as e:
+        logger.exception("Exception occurred when attempting to embed the user query...")
+        raise UpstreamServiceError("OpenAI", "Embedding request failed") from e
 
-    # might need to check syntax here? pull vector embedding
-    embedding_vector: List[float] =  response.data[0].embedding
-
-    # may need to validate data output here... return for now
+    # pull vector embedding, and treat an empty one as a failed call
+    embedding_vector: List[float] = response.data[0].embedding if response.data else []
+    if not embedding_vector:
+        logger.error("OpenAI returned an empty embedding for the user query")
+        raise UpstreamServiceError("OpenAI", "Embedding response was empty")
 
     return embedding_vector
 
@@ -88,10 +91,11 @@ def synthesize_response (userquery: str, restaurantCards: List[RestaurantCard]) 
     # generates a tailored response using gpt-4o or or gpt-4o-mini
     ## client.chat.completions.create()
 
-    # if we are missing any input parameters do not proceed
-    if not client or not userquery or not restaurantCards:
-        logger.error("ERROR! Missing input parameters for synthesization")
-        return "Something went wrong. Please try again!"
+    # Raises UpstreamServiceError if OpenAI fails, so an error is never returned as a recommendation
+
+    # main.py handles the no-results case before calling this, so missing inputs are a programming error
+    if not userquery or not restaurantCards:
+        raise ValueError("synthesize_response called without a query or restaurant cards")
 
     # build out context string with RestaurantCards
     context_string = "\n\n".join([
@@ -125,11 +129,14 @@ def synthesize_response (userquery: str, restaurantCards: List[RestaurantCard]) 
                 temperature=0.7
                 #, max_tokens = 1000
         ))
-    except Exception:
-        logger.exception(" An exception occurred when attempting to synthesize the user response")
-        return "Something went wrong. Please try again!"
-    
-    # gather response and return results
-    synthesized_response: str = response.choices[0].message.content
+    except Exception as e:
+        logger.exception("An exception occurred when attempting to synthesize the user response")
+        raise UpstreamServiceError("OpenAI", "Chat completion request failed") from e
+
+    # gather response; a missing or blank answer counts as a failed call
+    synthesized_response: Optional[str] = response.choices[0].message.content if response.choices else None
+    if not synthesized_response or not synthesized_response.strip():
+        logger.error("OpenAI returned an empty chat completion")
+        raise UpstreamServiceError("OpenAI", "Chat completion was empty")
 
     return synthesized_response

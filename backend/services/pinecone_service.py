@@ -1,6 +1,7 @@
 from pinecone import Pinecone 
 from config import settings
 from models.schemas import RestaurantCard
+from services.errors import UpstreamServiceError
 from services.aggregation import aggregate_matches_by_restaurant, fetch_size_for
 from typing import List, Optional
 import logging
@@ -53,15 +54,15 @@ SURROUNDING_ZIP_MAP = {
 def query_vector_store(vector: List[float], top_k: int = 5, postal_code: Optional[str] = None) -> List[RestaurantCard]:
     """
     Queries Pinecone vector store using query embedding vector and optional postal code filter.
-    Returns up to top_k RestaurantCard objects, one per restaurant.
+    Returns up to top_k RestaurantCard objects, one per restaurant. An empty list
+    means the search ran and found nothing; a Pinecone failure raises UpstreamServiceError.
 
     The index holds one vector per review, so we over-fetch review matches and
     group them by restaurant before returning.
     """
-    ## validate input vector is supplied, if not log error and return
+    ## validate input vector is supplied; callers always pass one, so this is a programming error
     if not vector:
-        logger.error("ERROR! No input embedding vector supplied... aborting")
-        return []
+        raise ValueError("query_vector_store called without an embedding vector")
 
     filter_dict = None
 
@@ -109,7 +110,7 @@ def query_vector_store(vector: List[float], top_k: int = 5, postal_code: Optiona
 
         return restaurant_cards
 
-    except Exception:
+    except Exception as e:
         logger.exception("An error occurred while querying the Pinecone index.")
-        return []
+        raise UpstreamServiceError("Pinecone", "Vector search failed") from e
 
