@@ -101,11 +101,16 @@ def synthesize_response (userquery: str, restaurantCards: List[RestaurantCard]) 
                 messages= [
                     {
                         "role": "system",
-                        "content": "You are an expert Philadepelphia food content creator. Synthesize recommendations based soley on provided context"
+                        "content": (
+                            "You are an expert Philadelphia food content creator. "
+                            "Synthesize recommendations based solely on the provided context. "
+                            "If none of the provided restaurants actually fit the request, say so plainly "
+                            "instead of recommending them, and suggest how the user could rephrase or broaden the search."
+                        )
                     },
                     {
                         "role": "system",
-                        "content": f"Retreived Context:\n{context_string}"
+                        "content": f"Retrieved Context:\n{context_string}"
                     },
                     {
                         "role":"user",

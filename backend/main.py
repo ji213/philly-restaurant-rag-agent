@@ -73,7 +73,10 @@ def recommend_restaurants(payload: RecommendationRequest) -> RecommendationRespo
             logger.warning("No matching restaurants retreived ...")
             return RecommendationResponse(
                 query=payload.query,
-                recommendation="I couldn't find any matching restaurants with your criteria. Can you try again?",
+                recommendation=(
+                    "I couldn't find any restaurants that match that request closely enough. "
+                    "Try a different cuisine or dish, or a broader description."
+                ),
                 restaurants=[]
             )
         

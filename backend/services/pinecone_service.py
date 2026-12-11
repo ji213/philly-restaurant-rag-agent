@@ -104,7 +104,10 @@ def query_vector_store(vector: List[float], top_k: int = 5, postal_code: Optiona
             matches = response.get("matches", [])
 
         # collapse review-level matches into one card per restaurant
-        restaurant_cards = aggregate_matches_by_restaurant(matches, top_k=top_k)
+        # (restaurants scoring below MIN_MATCH_SCORE are dropped here)
+        restaurant_cards = aggregate_matches_by_restaurant(
+            matches, top_k=top_k, min_score=settings.MIN_MATCH_SCORE
+        )
 
         logger.info(
             "Retrieved %d review matches from Pinecone, grouped into %d restaurants",

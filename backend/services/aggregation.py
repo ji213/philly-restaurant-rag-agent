@@ -7,9 +7,12 @@ reviews of the same restaurant. These helpers group matches by business and rank
 each restaurant by its single best-matching review.
 """
 
+import logging
 from typing import Any, Dict, List
 
 from models.schemas import RestaurantCard
+
+logger = logging.getLogger(__name__)
 
 # How many raw review matches to request per restaurant we want to return.
 # Popular restaurants have many reviews, so over-fetching leaves room for
@@ -54,6 +57,7 @@ def aggregate_matches_by_restaurant(
     matches: List[Any],
     top_k: int,
     max_reviews: int = MAX_REVIEWS_PER_RESTAURANT,
+    min_score: float = 0.0,
 ) -> List[RestaurantCard]:
     """
     Groups review matches by restaurant and returns up to top_k RestaurantCards.
@@ -61,6 +65,10 @@ def aggregate_matches_by_restaurant(
     Ranking: each restaurant scores as its best-matching review, so a single
     highly relevant review is enough to rank a place highly and review volume
     alone cannot push a restaurant up. Ties keep Pinecone's original order.
+
+    Filtering: restaurants whose best score is below min_score are dropped before
+    the top_k cut, so a weak match is never recommended just to fill a slot. If none
+    pass, the result is an empty list. min_score=0.0 keeps everything.
     """
     groups: Dict[str, Dict[str, Any]] = {}
 
@@ -89,8 +97,17 @@ def aggregate_matches_by_restaurant(
 
     ranked = sorted(groups.items(), key=lambda kv: (-kv[1]["best_score"], kv[1]["first_position"]))
 
+    # Drop restaurants that don't match well enough, before taking the top_k
+    passing = [(key, group) for key, group in ranked if group["best_score"] >= min_score]
+
+    if ranked:
+        logger.info(
+            "Score filter: %d of %d restaurants passed min score %.3f (top score %.3f)",
+            len(passing), len(ranked), min_score, ranked[0][1]["best_score"],
+        )
+
     cards: List[RestaurantCard] = []
-    for key, group in ranked[: max(top_k, 0)]:
+    for key, group in passing[: max(top_k, 0)]:
         meta = group["meta"]
         best_reviews = sorted(group["reviews"], key=lambda r: -r[0])[:max_reviews]
         cards.append(
