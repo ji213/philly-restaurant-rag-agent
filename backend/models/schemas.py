@@ -1,7 +1,19 @@
 # Pydantic models for request/response schemas
 
-from typing import List, Optional
-from pydantic import BaseModel, Field, field_validator
+import re
+from typing import List, Literal, Optional
+from pydantic import UUID4, BaseModel, Field, field_validator
+
+# Philadelphia zip codes all start with 191; anything else from the router is ignored
+PHILLY_ZIP_PATTERN = re.compile(r"^191\d{2}$")
+
+
+def _strip_and_require(value: str) -> str:
+    """Trim whitespace and reject blank text with a 422 instead of failing later."""
+    value = value.strip()
+    if not value:
+        raise ValueError("Please enter what you're looking for.")
+    return value
 
 
 class RecommendationRequest(BaseModel):
@@ -12,7 +24,7 @@ class RecommendationRequest(BaseModel):
     query: str = Field(
         ...,
         description="Natural language query from user describing desired restaurant/cuisine",
-        example="Casual Mexican Spot in 19103 with outdoor seating"
+        examples=["Casual Mexican Spot in 19103 with outdoor seating"]
     )
 
     top_k: Optional[int] = Field(
@@ -30,11 +42,7 @@ class RecommendationRequest(BaseModel):
     @field_validator("query")
     @classmethod
     def query_must_not_be_blank(cls, value: str) -> str:
-        """Trim whitespace and reject blank queries with a 422 instead of failing later."""
-        value = value.strip()
-        if not value:
-            raise ValueError("Please enter what you're looking for.")
-        return value
+        return _strip_and_require(value)
 
 class RestaurantCard(BaseModel):
     """
@@ -66,3 +74,86 @@ class RecommendationResponse(BaseModel):
         default_factory = list,
         description="List of structured restaurant cards matching the query"
     )
+
+
+# ---------------------------------------------------------------------------
+# Chat
+# ---------------------------------------------------------------------------
+
+ChatIntent = Literal["search", "clarify", "off_topic"]
+
+
+class ChatMessage(BaseModel):
+    """One stored message in a conversation."""
+
+    role: Literal["user", "assistant"]
+    content: str
+    restaurants: List[str] = Field(
+        default_factory=list,
+        description="Names of the restaurants shown with an assistant reply"
+    )
+
+
+class ChatRequest(BaseModel):
+    """Input schema for POST /api/chat."""
+
+    message: str = Field(
+        ...,
+        max_length=500,
+        description="The user's chat message",
+        examples=["Cheap tacos near Rittenhouse"]
+    )
+
+    session_id: Optional[UUID4] = Field(
+        default=None,
+        description="Conversation id returned by an earlier reply; omit it to start a new conversation"
+    )
+
+    top_k: Optional[int] = Field(
+        default=5,
+        ge=1,
+        le=20,
+        description="Maximum number of restaurants to return"
+    )
+
+    @field_validator("message")
+    @classmethod
+    def message_must_not_be_blank(cls, value: str) -> str:
+        return _strip_and_require(value)
+
+
+class ChatResponse(BaseModel):
+    """Output schema for POST /api/chat."""
+
+    session_id: UUID4
+    intent: ChatIntent
+    reply: str
+    restaurants: List[RestaurantCard] = Field(default_factory=list)
+    search_query: Optional[str] = Field(
+        default=None,
+        description="The standalone query that was searched (None when no search ran)"
+    )
+    postal_codes: List[str] = Field(
+        default_factory=list,
+        description="Zip codes the search was focused on, taken from the conversation"
+    )
+
+
+class RouteDecision(BaseModel):
+    """Structured output of the chat router (gpt-4o-mini)."""
+
+    intent: ChatIntent
+    search_query: Optional[str] = None
+    postal_codes: List[str] = Field(default_factory=list)
+    reply: Optional[str] = None
+
+    @field_validator("postal_codes")
+    @classmethod
+    def keep_valid_philly_zips(cls, value: List[str]) -> List[str]:
+        """Drop anything that is not a Philadelphia zip code, and duplicates, keeping order."""
+        cleaned = []
+        for code in value:
+            code = code.strip()
+            if PHILLY_ZIP_PATTERN.match(code) and code not in cleaned:
+                cleaned.append(code)
+        return cleaned

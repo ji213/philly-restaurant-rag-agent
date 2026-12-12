@@ -22,6 +22,21 @@ class Settings(BaseSettings):
     # 0.0 disables the filter. Pick the value with scripts/test/calibrate_score_threshold.py.
     MIN_MATCH_SCORE: float = 0.0
 
+    # Chat router: classifies each chat message and rewrites follow-ups into a standalone search.
+    # If it fails or times out, the message is searched as typed, so it never blocks a turn.
+    OPENAI_ROUTER_MODEL: str = "gpt-4o-mini"
+    OPENAI_ROUTER_TIMEOUT_S: float = 5.0
+    OPENAI_ROUTER_MAX_RETRIES: int = 1
+
+    # Conversation history (kept in memory; a session ends when it is idle past the TTL)
+    HISTORY_MAX_MESSAGES: int = 20        # messages kept per session
+    HISTORY_PROMPT_MESSAGES: int = 6      # most recent messages sent to the models
+    HISTORY_TTL_S: int = 24 * 3600        # idle time before a session is forgotten
+    HISTORY_MAX_SESSIONS: int = 1000      # memory cap; the least recently used session is dropped
+
+    # Prompt size: each review snippet sent to the models is cut to this many characters
+    REVIEW_SNIPPET_MAX_CHARS: int = 600
+
     ALLOWED_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000"]
 
     @field_validator("MIN_MATCH_SCORE", mode="before")
