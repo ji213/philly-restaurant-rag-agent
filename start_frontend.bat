@@ -6,13 +6,11 @@ echo ====================================================
 
 cd /d "%~dp0frontend"
 
-:: Check if node_modules exists; if not, run npm install
-if not exist "node_modules\" (
-    echo [INFO] Installing frontend dependencies...
-    call npm install
-)
+:: Quick when nothing changed; picks up new packages after a git pull
+echo [INFO] Installing / verifying frontend dependencies...
+call npm install --no-audit --no-fund
 
-echo [INFO] Launching Vite development server...
+echo [INFO] Launching Vite development server on http://localhost:5173 ...
 call npm run dev
 
 pause

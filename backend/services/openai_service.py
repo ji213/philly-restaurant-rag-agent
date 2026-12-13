@@ -202,6 +202,51 @@ def route_message(message: str, history: List[ChatMessage]) -> RouteDecision:
     return decision
 
 
+TITLE_SYSTEM_PROMPT = (
+    "Write a short title (2 to 5 words ideal but okay if its up to 9) for a restaurant-recommendation conversation that starts with "
+    "the user's message below. Use sentence case, keep neighborhoods and dishes, "
+    "and reply with the title alone: no quotes, no trailing punctuation, no emoji."
+)
+
+TITLE_MAX_CHARS = 60
+
+
+def clean_title(raw: str) -> str:
+    """Tidy a model-written title: one line, no wrapping quotes or trailing punctuation, capped length."""
+    title = " ".join(raw.split())          # collapse newlines and repeated spaces
+    title = title.strip(" \"'`*")          # drop wrapping quotes or markdown bold
+    title = title.rstrip(".!?:;,")
+    if len(title) > TITLE_MAX_CHARS:
+        title = truncate_snippet(title, TITLE_MAX_CHARS)
+    return title
+
+
+def generate_title(message: str) -> str:
+    """
+    Write a short sidebar title for a conversation from its first message, with gpt-4o-mini.
+    Raises UpstreamServiceError on any failure; the frontend then keeps its own trimmed title.
+    """
+    try:
+        response = router_client.chat.completions.create(
+            model=settings.OPENAI_ROUTER_MODEL,
+            messages=[
+                {"role": "system", "content": TITLE_SYSTEM_PROMPT},
+                {"role": "user", "content": message},
+            ],
+            temperature=0.3,
+            max_tokens=20,
+        )
+    except Exception as e:
+        logger.warning("Title generation failed", exc_info=True)
+        raise UpstreamServiceError("OpenAI", "Title request failed") from e
+
+    raw: Optional[str] = response.choices[0].message.content if response.choices else None
+    title = clean_title(raw or "")
+    if not title:
+        raise UpstreamServiceError("OpenAI", "Title was empty")
+    return title
+
+
 def _complete(messages: List[dict]) -> str:
     """Send messages to gpt-4o and return the answer text, raising UpstreamServiceError on any failure."""
     try:

@@ -1,31 +1,49 @@
 @echo off
+TITLE Philly Restaurant RAG Agent - Backend Setup
 echo ====================================================
-echo Setting up Python Virtual Environment and Backend Dependencies...
+echo Setting up the backend (Python virtual environment)
 echo ====================================================
 
-cd backend
+cd /d "%~dp0backend"
 
-:: Check if virtual environment already exists, if not, create it
+:: Python 3.11+ is required (developed on 3.13)
+python --version >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Python was not found. Install Python 3.11 or newer from python.org and try again.
+    pause
+    exit /b 1
+)
+
 if not exist venv (
-    echo Creating Python virtual environment...
+    echo [INFO] Creating Python virtual environment...
     python -m venv venv
 )
 
-:: Activate the virtual environment and install core AI packages
-echo Activating virtual environment...
-call venv\Scripts\activate
+echo [INFO] Activating virtual environment...
+call venv\Scripts\activate.bat
 
-echo Upgrading pip...
+echo [INFO] Upgrading pip...
 python -m pip install --upgrade pip
 
-echo Installing backend dependencies...
-:: Core packages: fastapi (API), uvicorn (server), pinecone-client, openai, pandas (ETL), python-dotenv
-pip install fastapi uvicorn pinecone openai pandas pydantic python-dotenv pydantic-settings
+:: Install the exact versions pinned in requirements.txt (never overwrite it here)
+echo [INFO] Installing backend dependencies from requirements.txt...
+pip install -r requirements.txt
+if errorlevel 1 (
+    echo [ERROR] Installing dependencies failed. See the messages above.
+    pause
+    exit /b 1
+)
 
-:: Freeze dependencies to requirements.txt for tracking
-pip freeze > requirements.txt
+:: The API keys live in backend\.env, which is never committed
+if not exist .env (
+    copy .env.example .env >nul
+    echo.
+    echo [ACTION NEEDED] Created backend\.env from .env.example.
+    echo                 Open it and add your OPENAI_API_KEY and PINECONE_API_KEY.
+)
 
+echo.
 echo ====================================================
-echo Backend environment setup complete! Virtual environment is ready.
+echo Backend setup complete. Start it with start_backend.bat
 echo ====================================================
 pause

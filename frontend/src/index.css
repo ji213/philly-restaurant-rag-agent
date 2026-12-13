@@ -1,1 +1,37 @@
 @import "tailwindcss";
+@import "tw-animate-css"; /* enter/exit animations used by the shadcn widgets */
+@plugin "@tailwindcss/typography"; /* "prose" classes for markdown replies */
+
+/* Design tokens: components use bg-accent, text-place-ink, etc., never raw indigo/violet,
+   so the palette can change here in one place. */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-accent: var(--color-indigo-600);
+  --color-accent-hover: var(--color-indigo-700);
+  --color-accent-soft: var(--color-indigo-50);
+  --color-accent-ink: var(--color-indigo-700);
+
+  --color-place-soft: var(--color-violet-50);
+  --color-place-ink: var(--color-violet-700);
+
+  --color-star: var(--color-amber-500);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-white text-gray-800 antialiased;
+    font-feature-settings: "cv11", "ss01"; /* Inter's cleaner digit and letter shapes */
+  }
+
+  /* one consistent keyboard-focus ring everywhere; mouse clicks don't show it */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}

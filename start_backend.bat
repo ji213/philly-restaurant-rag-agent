@@ -1,20 +1,26 @@
 @echo off
-echo Starting FastAPI Backend Pipeline...
+TITLE Philly Restaurant RAG Agent - Backend
+echo Starting FastAPI backend...
 
 cd /d "%~dp0backend"
 
 if not exist "venv" (
-    echo Creating virtual environment 'venv'...
+    echo [INFO] No virtual environment yet: running first-time setup...
     python -m venv venv
 )
 
-echo Activating virtual environment...
 call venv\Scripts\activate.bat
 
-echo Installing / verifying dependencies...
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+:: Quick when everything is already installed; picks up new packages after a git pull
+echo [INFO] Installing / verifying dependencies...
+pip install -q -r requirements.txt
 
-echo Starting Uvicorn server...
+if not exist .env (
+    echo [ERROR] backend\.env is missing. Copy backend\.env.example to backend\.env and add your API keys.
+    pause
+    exit /b 1
+)
+
+echo [INFO] Starting Uvicorn on http://localhost:8000 ...
 uvicorn main:app --reload
 pause

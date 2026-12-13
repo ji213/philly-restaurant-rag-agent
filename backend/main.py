@@ -15,10 +15,13 @@ from models.schemas import (
     RecommendationRequest,
     RecommendationResponse,
     RestaurantCard,
+    TitleRequest,
+    TitleResponse,
 )
 from services.errors import UpstreamServiceError
 from services.history_store import get_history_store
 from services.openai_service import (
+    generate_title,
     inputquery_to_vector,
     route_message,
     synthesize_chat_response,
@@ -225,3 +228,16 @@ def chat(payload: ChatRequest) -> ChatResponse:
         )
     finally:
         timer.log("chat")
+
+
+@app.post("/api/title", response_model=TitleResponse)
+def title(payload: TitleRequest) -> TitleResponse:
+    """
+    A short title for the conversation sidebar, written from the conversation's first message.
+    Stateless: no session, no history. Returns 502 if OpenAI fails; the UI keeps its own title then.
+    """
+    timer = StepTimer()
+    try:
+        return TitleResponse(title=timer.run("title", generate_title, message=payload.message))
+    finally:
+        timer.log("title")

@@ -157,3 +157,29 @@ class RouteDecision(BaseModel):
             if PHILLY_ZIP_PATTERN.match(code) and code not in cleaned:
                 cleaned.append(code)
         return cleaned
+
+
+# ---------------------------------------------------------------------------
+# Conversation titles
+# ---------------------------------------------------------------------------
+
+class TitleRequest(BaseModel):
+    """Input schema for POST /api/title: the first message of a conversation."""
+
+    message: str = Field(
+        ...,
+        max_length=500,
+        description="The first message of the conversation",
+        examples=["Any cheap tacos near Rittenhouse?"]
+    )
+
+    @field_validator("message")
+    @classmethod
+    def message_must_not_be_blank(cls, value: str) -> str:
+        return _strip_and_require(value)
+
+
+class TitleResponse(BaseModel):
+    """Output schema for POST /api/title."""
+
+    title: str = Field(..., description="A short title for the conversation sidebar")
