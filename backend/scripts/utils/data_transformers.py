@@ -7,6 +7,7 @@
 import os
 import json
 import ast
+import logging
 
 
 def clean_yelp_value(val_str):
@@ -36,8 +37,9 @@ def process_philly_restaurant_data(file_path: str) -> dict:
 
     # validate if path exists
     if not os.path.exists(file_path):
-        print("❌ ERROR: Invalid Path or Source files missing.")
-        return
+        print(f"❌ ERROR: Business file not found at {file_path}")
+        logging.error(f"Business file not found at {file_path}")
+        return {}
     try:
         with open(file_path, 'r', encoding='utf-8') as f:
             for line in f:

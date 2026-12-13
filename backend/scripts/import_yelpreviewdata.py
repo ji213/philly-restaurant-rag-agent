@@ -8,6 +8,7 @@
 
 import os
 import sys
+import argparse
 import json
 import ast
 import time
@@ -19,7 +20,13 @@ from dotenv import load_dotenv
 from pinecone import Pinecone
 from openai import OpenAI
 from utils.data_transformers import process_philly_restaurant_data
-from utils.pipeline_workers import process_review_pipeline
+from utils.pipeline_workers import (
+    process_review_pipeline,
+    read_failed_ids,
+    LOG_DIR,
+    FAILED_IDS_NAME,
+    FAILED_IDS_RETRYING_NAME,
+)
 
 
 """ 
@@ -66,10 +73,35 @@ logging.basicConfig(
     ]
 )
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Ingest Philadelphia Yelp reviews into Pinecone.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--restart", action="store_true",
+        help="Ignore the saved checkpoint and read the review file from line 1."
+    )
+    mode.add_argument(
+        "--retry-failed", action="store_true",
+        help=f"Re-ingest only the review IDs listed in {LOG_DIR}/{FAILED_IDS_NAME}."
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
 
     # 1. Load environment variables (API keys)
     load_dotenv()
+
+    failed_ids_path = os.path.join(LOG_DIR, FAILED_IDS_NAME)
+    retrying_path = os.path.join(LOG_DIR, FAILED_IDS_RETRYING_NAME)
+    retry_ids = None
+    if args.retry_failed:
+        # include a leftover .retrying file in case an earlier retry run was interrupted
+        retry_ids = read_failed_ids(failed_ids_path, retrying_path)
+        if not retry_ids:
+            print(f"✅ Nothing to retry: no review IDs in {failed_ids_path}.")
+            return
 
     # build out path to business file
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
@@ -80,6 +112,14 @@ def main():
     logging.info("⏳ Step 1: Processing Philadelphia restaurant maps...")
     print("⏳ Step 1: Processing Philadelphia restaurant maps...")
     philly_restaurant_map = process_philly_restaurant_data(biz_path)
+
+    # Without restaurants there is nothing to join reviews against, so stop here
+    if not philly_restaurant_map:
+        logging.critical(f"❌ Step 1 Failed: no Philadelphia restaurants loaded from {biz_path}")
+        print(f"❌ Step 1 Failed: no Philadelphia restaurants loaded from {biz_path}")
+        print("   Check that the Yelp business file exists and is readable. Aborting.")
+        sys.exit(1)
+
     logging.info(f"✅ Step 1 Complete: {len(philly_restaurant_map)} restaurants loaded.")
     print(f"✅ Step 1 Complete: {len(philly_restaurant_map)} restaurants loaded.")
 
@@ -104,7 +144,20 @@ def main():
     # 3. Hand everything off to the parallel processing engine
     logging.info("🚀 Step 3: Launching parallel review processing pipeline...")
     print("🚀 Step 3: Launching parallel review processing pipeline...")
-    process_review_pipeline(philly_restaurant_map, openai_client, index)
+    if args.retry_failed:
+        # Move the list aside so this run's new failures start a fresh file
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(retrying_path, "w", encoding="utf-8") as out:
+            out.write("\n".join(sorted(retry_ids)) + "\n")
+        if os.path.exists(failed_ids_path):
+            os.remove(failed_ids_path)
+
+        process_review_pipeline(philly_restaurant_map, openai_client, index, only_review_ids=retry_ids)
+
+        # Any IDs that failed again are back in failed_review_ids.txt
+        os.remove(retrying_path)
+    else:
+        process_review_pipeline(philly_restaurant_map, openai_client, index, restart=args.restart)
 
 
 
